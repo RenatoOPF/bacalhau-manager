@@ -49,10 +49,21 @@ export class EmployeesService {
 
   async update(id: string, dto: UpdateEmployeeDto) {
     await this.ensureExists(id);
+
+    if (dto.username !== undefined) {
+      const exists = await this.prisma.employee.findUnique({
+        where: { username: dto.username },
+      });
+      if (exists && exists.id !== id) {
+        throw new BadRequestException('Usuário já existe');
+      }
+    }
+
     const updated = await this.prisma.employee.update({
       where: { id },
       data: {
         name: dto.name,
+        username: dto.username,
         role: dto.role,
         active: dto.active,
         ...(dto.password
@@ -63,6 +74,18 @@ export class EmployeesService {
     });
     JwtAuthGuard.invalidate(id);
     return updated;
+  }
+
+  async remove(id: string, currentUserId?: string) {
+    await this.ensureExists(id);
+    if (currentUserId && id === currentUserId) {
+      throw new BadRequestException(
+        'Você não pode excluir a própria conta',
+      );
+    }
+    await this.prisma.employee.delete({ where: { id } });
+    JwtAuthGuard.invalidate(id);
+    return { id };
   }
 
   private async ensureExists(id: string) {

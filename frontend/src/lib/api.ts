@@ -688,6 +688,7 @@ export interface CreateEmployeePayload {
 
 export interface UpdateEmployeePayload {
   name?: string;
+  username?: string;
   role?: Role;
   active?: boolean;
   password?: string;
@@ -717,6 +718,10 @@ export const api = {
     request<Employee>(`/employees/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
+    }),
+  deleteEmployee: (id: string) =>
+    request<{ id: string }>(`/employees/${id}`, {
+      method: 'DELETE',
     }),
 
   // ---- Gestão do cardápio (admin) ----

@@ -34,6 +34,13 @@ export class UpdateEmployeeDto {
   name?: string;
 
   @IsOptional()
+  @IsString()
+  @Matches(/^[a-zA-Z0-9_.-]+$/, {
+    message: 'username deve conter apenas letras, números, _ . -',
+  })
+  username?: string;
+
+  @IsOptional()
   @IsEnum(Role)
   role?: Role;
 
