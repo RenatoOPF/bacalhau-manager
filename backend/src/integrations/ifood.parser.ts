@@ -116,17 +116,38 @@ export function parseIfood(lines: string[]): ParsedExternalOrder | null {
 
   if (!externalId || items.length === 0) return null;
 
+  // Campos de endereço podem quebrar em múltiplas linhas quando o texto
+  // ultrapassa a largura da bobina (ex.: nomes de avenida longos em que o
+  // número vai parar na linha seguinte). Lê a linha do rótulo e concatena
+  // linhas subsequentes até encontrar outro rótulo conhecido ou separador.
+  const NEXT_FIELD_RE =
+    /^(?:Endere[cç]o|Comp|Bairro|Ref|Cidade|CEP|ITENS DO PEDIDO|---)/i;
+
+  const multilineField = (labelRe: RegExp): string | undefined => {
+    const idx = lines.findIndex((l) => labelRe.test(l));
+    if (idx < 0) return undefined;
+    const first = lines[idx].replace(labelRe, '').trim();
+    const parts: string[] = first ? [first] : [];
+    for (let i = idx + 1; i < lines.length; i++) {
+      const s = lines[i].trim();
+      if (!s) break;
+      if (NEXT_FIELD_RE.test(s)) break;
+      parts.push(s);
+    }
+    return parts.join(' ').replace(/\s+/g, ' ').trim() || undefined;
+  };
+
   return {
     channel: OrderChannel.IFOOD,
     externalId,
     shortNumber,
     customerName,
     customerPhone,
-    addressStreet: firstMatch(/Endereco:\s*(.+)/),
-    addressComplement: firstMatch(/Comp:\s*(.+)/),
-    addressNeighborhood: firstMatch(/Bairro:\s*(.+)/),
+    addressStreet: multilineField(/^\s*Endere[cç]o:\s*/i),
+    addressComplement: multilineField(/^\s*Comp:\s*/i),
+    addressNeighborhood: multilineField(/^\s*Bairro:\s*/i),
     // Só a referência de entrega; cidade/UF/CEP não vão para a comanda.
-    addressReference: firstMatch(/Ref:\s*(.+)/),
+    addressReference: multilineField(/^\s*Ref:\s*/i),
     items,
     deliveryFeeCents,
     // Total = itens + taxa de entrega (a taxa de serviço é do iFood, fica fora).

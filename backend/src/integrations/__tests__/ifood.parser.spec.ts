@@ -94,4 +94,38 @@ describe('parseIfood', () => {
   it('retorna null para linhas sem itens', () => {
     expect(parseIfood(['iFood', 'Localizador: 123456'])).toBeNull();
   });
+
+  it('recompõe endereço, complemento e referência quebrados em múltiplas linhas', () => {
+    const lines = [
+      'iFood',
+      'PEDIDO: #1234',
+      'Localizador: 9988 7766',
+      'Maria Teste',
+      '0800 705 3040 ID: 99887766',
+      'Endereco: Av. Empresario Carlos da Silva',
+      'Nogueira, 1815',
+      'Comp: Apartamento 506',
+      'Bloco B',
+      'Bairro: Jatiuca',
+      'Ref: Esquina da Praca Do Skate, Quase Em Frente',
+      'Ao Posto',
+      'Cidade: Maceio - AL - CEP: 57036000',
+      '----------------------------------------------------------',
+      'ITENS DO PEDIDO (1)',
+      '1x  Bacalhau Gomes de Sa         R$ 120,00',
+      '----------------------------------------------------------',
+      'Valor total do pedido: R$ 120,00',
+      'Taxa de entrega: R$ 10,00',
+    ];
+    const parsed = parseIfood(lines);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.addressStreet).toBe(
+      'Av. Empresario Carlos da Silva Nogueira, 1815',
+    );
+    expect(parsed!.addressComplement).toBe('Apartamento 506 Bloco B');
+    expect(parsed!.addressNeighborhood).toBe('Jatiuca');
+    expect(parsed!.addressReference).toBe(
+      'Esquina da Praca Do Skate, Quase Em Frente Ao Posto',
+    );
+  });
 });
