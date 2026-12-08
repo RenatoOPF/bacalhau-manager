@@ -104,13 +104,7 @@ export default function CaixaFinanceiroPage() {
               >
                 Recebi em PIX
               </button>
-              <button
-                className="btn-primary px-3 py-1 text-sm"
-                disabled={pay.isPending}
-                onClick={() => pay.mutate({ id: o.id, method: 'CARD' })}
-              >
-                Recebi em cartão
-              </button>
+              {/* Pagamento em cartão temporariamente desabilitado */}
             </div>
           ))}
           {(pending ?? []).length === 0 && (

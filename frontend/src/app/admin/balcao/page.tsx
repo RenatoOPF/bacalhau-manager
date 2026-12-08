@@ -288,7 +288,8 @@ export default function BalcaoPage() {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [notes, setNotes] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'PIX' | 'CARD'>('CASH');
+  // 'CARD' temporariamente desabilitado
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'PIX'>('CASH');
   const [trocoInput, setTrocoInput] = useState('');
   const [discountInput, setDiscountInput] = useState('');
   const [success, setSuccess] = useState<{ dailyNumber: number; protocol: number } | null>(null);
@@ -823,9 +824,9 @@ export default function BalcaoPage() {
               onChange={(e) => setNotes(e.target.value)}
             />
 
-            {/* Método de pagamento */}
-            <div className="grid grid-cols-3 gap-2">
-              {(['CASH', 'PIX', 'CARD'] as const).map((m) => (
+            {/* Método de pagamento ('CARD' temporariamente desabilitado) */}
+            <div className="grid grid-cols-2 gap-2">
+              {(['CASH', 'PIX'] as const).map((m) => (
                 <button
                   key={m}
                   onClick={() => { setPaymentMethod(m); setTrocoInput(''); }}
@@ -835,7 +836,7 @@ export default function BalcaoPage() {
                       : 'border-brand-cream-dark text-brand-ink/50'
                   }`}
                 >
-                  {m === 'CASH' ? 'Dinheiro' : m === 'PIX' ? 'PIX' : 'Cartão'}
+                  {m === 'CASH' ? 'Dinheiro' : 'PIX'}
                 </button>
               ))}
             </div>

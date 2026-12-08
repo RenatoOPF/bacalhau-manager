@@ -60,7 +60,8 @@ export default function CardapioPage() {
     customerPhone: '',
     address: { street: '', number: '', cep: '', neighborhood: '', confirmed: false } as AddressValue,
     addressComplement: '',
-    paymentMethod: '' as 'CASH' | 'PIX' | 'CARD' | '',
+    // 'CARD' temporariamente desabilitado
+    paymentMethod: '' as 'CASH' | 'PIX' | '',
   });
 
   const [selectedNeighborhood, setSelectedNeighborhood] = useState<Neighborhood | null>(null);
@@ -480,13 +481,13 @@ export default function CardapioPage() {
                 onChange={(e) =>
                   setForm({
                     ...form,
-                    paymentMethod: e.target.value as 'CASH' | 'PIX' | 'CARD',
+                    paymentMethod: e.target.value as 'CASH' | 'PIX',
                   })
                 }
               >
                 <option value="" disabled>Selecione a forma de pagamento</option>
                 <option value="PIX">PIX</option>
-                <option value="CARD">Cartão</option>
+                {/* Temporariamente desabilitado: <option value="CARD">Cartão</option> */}
                 <option value="CASH">Dinheiro</option>
               </select>
               {createOrder.isError && (

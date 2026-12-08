@@ -80,7 +80,8 @@ export class CreateOrderDto {
   @IsString()
   neighborhoodId?: string;
 
-  @IsIn([PaymentMethod.CASH, PaymentMethod.PIX, PaymentMethod.CARD])
+  // PaymentMethod.CARD temporariamente desabilitado
+  @IsIn([PaymentMethod.CASH, PaymentMethod.PIX])
   paymentMethod: PaymentMethod;
 
   @IsOptional()

@@ -532,7 +532,8 @@ export interface CreateOrderPayload {
   addressLat?: number;
   addressLng?: number;
   neighborhoodId?: string;
-  paymentMethod: 'CASH' | 'PIX' | 'CARD';
+  // 'CARD' temporariamente desabilitado
+  paymentMethod: 'CASH' | 'PIX';
   notes?: string;
   discountCents?: number;
   couponCode?: string;
