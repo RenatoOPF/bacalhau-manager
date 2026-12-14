@@ -42,6 +42,13 @@ export class CouponsService {
     });
   }
 
+  async remove(id: string) {
+    const coupon = await this.prisma.coupon.findUnique({ where: { id } });
+    if (!coupon) throw new NotFoundException('Cupom não encontrado');
+    await this.prisma.coupon.delete({ where: { id } });
+    return { id };
+  }
+
   /**
    * Valida um cupom e retorna o desconto em centavos para o total dado.
    * Lança BadRequestException com a razão caso inválido.

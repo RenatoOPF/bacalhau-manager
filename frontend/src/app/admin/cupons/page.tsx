@@ -70,6 +70,12 @@ export default function CuponsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['coupons'] }),
   });
 
+  const remove = useMutation({
+    mutationFn: api.deleteCoupon,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['coupons'] }),
+    onError: (e: any) => alert(e?.message ?? 'Erro ao excluir cupom'),
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const code = form.code.trim().toUpperCase();
@@ -261,6 +267,17 @@ export default function CuponsPage() {
                     disabled={toggle.isPending}
                   >
                     {c.active ? 'Desativar' : 'Ativar'}
+                  </button>
+                  <button
+                    className="btn-danger px-3 py-1 text-xs"
+                    disabled={remove.isPending}
+                    onClick={() => {
+                      if (confirm(`Excluir o cupom "${c.code}"?`)) {
+                        remove.mutate(c.id);
+                      }
+                    }}
+                  >
+                    Excluir
                   </button>
                 </div>
               </div>

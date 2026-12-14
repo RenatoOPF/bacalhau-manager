@@ -1148,6 +1148,8 @@ export const api = {
     request<Coupon>('/coupons', { method: 'POST', body: JSON.stringify(payload) }),
   toggleCoupon: (id: string) =>
     request<Coupon>(`/coupons/${id}/toggle`, { method: 'PATCH' }),
+  deleteCoupon: (id: string) =>
+    request<{ id: string }>(`/coupons/${id}`, { method: 'DELETE' }),
   validateCoupon: (code: string, totalCents: number) =>
     request<CouponValidation>(`/coupons/validate/${encodeURIComponent(code)}?total=${totalCents}`),
 };

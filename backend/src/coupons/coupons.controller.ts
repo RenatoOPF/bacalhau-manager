@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -57,5 +58,12 @@ export class CouponsController {
   @Roles(Role.ADMIN, Role.MANAGER)
   toggle(@Param('id') id: string) {
     return this.svc.toggleActive(id);
+  }
+
+  @Delete(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.MANAGER)
+  remove(@Param('id') id: string) {
+    return this.svc.remove(id);
   }
 }
