@@ -91,4 +91,95 @@ describe('parseNoventa_Nove', () => {
   it('retorna null para linhas sem itens', () => {
     expect(parseNoventa_Nove(['99Food', 'Localizador:123456'])).toBeNull();
   });
+
+  describe('extração de bairro em formatos reais da 99Food', () => {
+    const makeReceipt = (addrLines: string[]) => [
+      '99Food',
+      'Bacalhau & Cia',
+      '#123456',
+      'Cliente Real',
+      'Telefone (082)99999999 Localizador:99887766',
+      ...addrLines,
+      '--------------------------------',
+      '1x Bolinho de Bacalhau R$35,00',
+      'Total do pedido R$35,00',
+      'Cobrar do cliente R$0,00',
+    ];
+
+    it('extrai bairro sem hífen (formato atual da 99Food)', () => {
+      const parsed = parseNoventa_Nove(
+        makeReceipt([
+          'Endereço:  Avenida Prof . Vital Barbosa,',
+          '           635 Ponta Verde, Maceió - AL',
+          '           Restaurante Bel',
+        ]),
+      );
+      expect(parsed?.addressNeighborhood).toBe('Ponta Verde');
+    });
+
+    it('não captura complemento após Maceió - AL quando há vírgula na referência', () => {
+      const parsed = parseNoventa_Nove(
+        makeReceipt([
+          'Endereço:  Rua Dr . Noel Nutels, 181 Pon',
+          '           ta Verde, Maceió - AL apt 304,',
+          '           uma rua depois',
+          '           do hotel',
+        ]),
+      );
+      expect(parsed?.addressNeighborhood).toBe('Ponta Verde');
+      expect(parsed?.addressStreet).toContain('depois do hotel');
+    });
+
+    it('recompõe palavras acentuadas partidas pela impressora (Macei ó, Jatiú ca)', () => {
+      const parsed = parseNoventa_Nove(
+        makeReceipt([
+          'Endereço:  Rua Santa Luzia, 22 Jatiú',
+          '           ca, Macei',
+          '           ó - AL vizinho ao depósito',
+        ]),
+      );
+      expect(parsed?.addressNeighborhood).toBe('Jatiúca');
+      expect(parsed?.addressStreet).toContain('Maceió - AL');
+    });
+
+    it('ignora hífen no nome do edifício antes do logradouro', () => {
+      const parsed = parseNoventa_Nove(
+        makeReceipt([
+          'Endereço:  Edifício Neo 2.0 - Av . Dr .',
+          '           Antônio Gouveia, 1081 Pajuçara,',
+          '           Maceió - AL apt 311',
+        ]),
+      );
+      expect(parsed?.addressNeighborhood).toBe('Pajuçara');
+    });
+
+    it('lida com número S/N e UF quebrada em duas linhas (A / L)', () => {
+      const parsed = parseNoventa_Nove(
+        makeReceipt([
+          'Endereço:  Avenida Comendador Leão, S /',
+          '           N Poço, Maceió - A',
+          '           L na triagem',
+        ]),
+      );
+      expect(parsed?.addressNeighborhood).toBe('Poço');
+    });
+
+    it('lida com número partido em duas linhas (84 / 0) e apartamento com hífen', () => {
+      const parsedSplitNum = parseNoventa_Nove(
+        makeReceipt([
+          'Endereço:  Av. Sandoval Arroxelas, 84',
+          '           0 Ponta Verde, Maceió - AL edf caliate, apto 103',
+        ]),
+      );
+      expect(parsedSplitNum?.addressNeighborhood).toBe('Ponta Verde');
+
+      const parsedDashApt = parseNoventa_Nove(
+        makeReceipt([
+          'Endereço:  Avenida Dr. Antônio Gouveia, 877 - 5',
+          '           05 Pajuçara, Maceió - AL ed tenerife',
+        ]),
+      );
+      expect(parsedDashApt?.addressNeighborhood).toBe('Pajuçara');
+    });
+  });
 });

@@ -6,6 +6,7 @@ import { nextDailyNumber } from '../common/daily-number';
 import { decodeEscPosBase64, toLines } from './escpos';
 import { isIfood, parseIfood } from './ifood.parser';
 import { isNoventa_Nove, parseNoventa_Nove } from './noventa-nove.parser';
+import { matchRegisteredNeighborhood } from './neighborhood-matcher';
 import { ParsedExternalOrder, ParsedExternalItem, brlToCents } from './parsed-order';
 import { StockService } from '../stock/stock.service';
 import { PrintConfigService } from '../printing/print-config.service';
@@ -216,26 +217,26 @@ export class IntegrationsService {
       if (menuPrice > 0) it.priceCents = menuPrice;
     }
 
-    // Tenta vincular o bairro do texto ao cadastro (sem acento, sem case).
+    // Tenta vincular o bairro do texto (ou do trecho pré-cidade do endereço) ao cadastro.
     let neighborhoodId: string | null = null;
-    if (parsed.addressNeighborhood) {
-      const normalizedTarget = normalize(parsed.addressNeighborhood);
+    let resolvedNeighborhood = parsed.addressNeighborhood;
+    if (parsed.addressNeighborhood || parsed.addressStreet) {
       const neighborhoods = await this.prisma.neighborhood.findMany({
         where: { active: true },
         select: { id: true, name: true },
       });
-      const match =
-        neighborhoods.find((n) => normalize(n.name) === normalizedTarget) ??
-        neighborhoods.find((n) => {
-          const a = normalize(n.name);
-          return a.includes(normalizedTarget) || normalizedTarget.includes(a);
-        });
+      const match = matchRegisteredNeighborhood(
+        neighborhoods,
+        parsed.addressNeighborhood,
+        parsed.addressStreet,
+      );
       if (match) {
         neighborhoodId = match.id;
+        resolvedNeighborhood = match.name;
         this.logger.log(
-          `Bairro "${parsed.addressNeighborhood}" vinculado ao cadastro "${match.name}".`,
+          `Bairro "${parsed.addressNeighborhood ?? parsed.addressStreet}" vinculado ao cadastro "${match.name}".`,
         );
-      } else {
+      } else if (parsed.addressNeighborhood) {
         this.logger.warn(
           `Bairro "${parsed.addressNeighborhood}" não encontrado no cadastro.`,
         );
@@ -253,7 +254,7 @@ export class IntegrationsService {
           customerPhone: parsed.customerPhone,
           addressStreet: parsed.addressStreet || '-',
           addressComplement: parsed.addressComplement,
-          addressNeighborhood: parsed.addressNeighborhood,
+          addressNeighborhood: resolvedNeighborhood,
           addressReference: parsed.addressReference,
           neighborhoodId,
           paymentMethod: PaymentMethod.ONLINE,

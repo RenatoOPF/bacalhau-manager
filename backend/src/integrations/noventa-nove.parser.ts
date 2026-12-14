@@ -1,5 +1,45 @@
 import { OrderChannel } from '@prisma/client';
 import { ParsedExternalOrder, ParsedExternalItem, brlToCents } from './parsed-order';
+import { extractAddressBeforeCity } from './neighborhood-matcher';
+
+const LOWER_CONNECTOR_RE =
+  /^(?:da|de|do|das|dos|e|em|na|no|nas|nos|com|para|por|sem|ao|aos)\b/u;
+
+const LEADING_NUMBER_RE = /^(?:s\s*\/\s*n|\d+(?:\s+\d+)*)\b[\s.-]*/iu;
+
+function extractNeighborhood99(fullAddr: string): string | undefined {
+  const beforeCity = extractAddressBeforeCity(fullAddr);
+
+  if (beforeCity) {
+    // Formato antigo: "Rua X, 647 - Ponta Verde" ou "Av. Y, 877 - 505 Pajuçara"
+    const tailDash = beforeCity.match(/-\s*([^-,]+)$/);
+    if (tailDash) {
+      const candidate = tailDash[1].trim().replace(LEADING_NUMBER_RE, '').trim();
+      if (candidate && /\p{L}{2}/u.test(candidate)) return candidate;
+    }
+
+    // Formato atual da 99Food (sem hífen antes do bairro):
+    // "Rua X, 635 Ponta Verde" ou "Av. Y, S / N Poço"
+    const lastComma = beforeCity.lastIndexOf(',');
+    const lastSegment = (
+      lastComma >= 0 ? beforeCity.slice(lastComma + 1) : beforeCity
+    ).trim();
+    const candidate = lastSegment.replace(LEADING_NUMBER_RE, '').trim();
+    if (candidate && /\p{L}{2}/u.test(candidate)) return candidate;
+  }
+
+  // Fallback para endereços sem ", <Cidade> - <UF>"
+  const neighWord = fullAddr.match(/\bbairro\s+([^,]+?)(?:\s*[,-]|$)/i);
+  if (neighWord?.[1]?.trim()) return neighWord[1].trim();
+
+  const neighDash = fullAddr.match(/-\s*([^-,]+),/);
+  const dashCandidate = neighDash?.[1]?.trim();
+  if (dashCandidate && !/^[A-Z]\s*[A-Z]$/.test(dashCandidate)) {
+    return dashCandidate;
+  }
+
+  return undefined;
+}
 
 /** Reconhece uma comanda do 99Food pelo cabeçalho. */
 export function isNoventa_Nove(lines: string[]): boolean {
@@ -63,11 +103,17 @@ export function parseNoventa_Nove(lines: string[]): ParsedExternalOrder | null {
       const s = lines[i].trim();
       if (s) addrParts.push(s);
     }
-    // Recompõe palavras partidas pela impressora: se o trecho anterior termina
-    // em letra e o próximo começa em minúscula, são a mesma palavra (ex.: "M" + "angabeiras").
+    // Recompõe palavras partidas pela impressora (incluindo acentos):
+    // se o trecho anterior termina em letra e o próximo começa em minúscula
+    // que não seja preposição/conector isolado, junta sem espaço
+    // (ex.: "M" + "angabeiras", "Macei" + "ó", "Jatiú" + "ca").
     let fullAddr = '';
     for (const part of addrParts) {
-      if (fullAddr.match(/[a-zA-Z]$/) && part.match(/^[a-z]/)) {
+      if (
+        /\p{L}$/u.test(fullAddr) &&
+        /^\p{Ll}/u.test(part) &&
+        !LOWER_CONNECTOR_RE.test(part)
+      ) {
         fullAddr += part;
       } else {
         fullAddr += (fullAddr ? ' ' : '') + part;
@@ -75,11 +121,7 @@ export function parseNoventa_Nove(lines: string[]): ParsedExternalOrder | null {
     }
     fullAddr = fullAddr.replace(/\s+/g, ' ').replace(/\s*,/g, ',').trim();
     addressStreet = fullAddr;
-    // Bairro: tenta "- BAIRRO," primeiro; fallback para "bairro NOME" explícito.
-    const neighDash = fullAddr.match(/-\s*([^-,]+),/);
-    const neighWord = fullAddr.match(/\bbairro\s+([^,]+?)(?:\s*[,-]|$)/i);
-    const rawNeighborhood = (neighDash?.[1] ?? neighWord?.[1])?.trim();
-    if (rawNeighborhood) addressNeighborhood = rawNeighborhood;
+    addressNeighborhood = extractNeighborhood99(fullAddr);
   }
 
   // Itens: "Nx NOME R$XX,XX" — o nome pode ser quebrado pela impressora.

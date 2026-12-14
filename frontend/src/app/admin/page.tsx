@@ -301,7 +301,7 @@ function OrderCard({
   const next = NEXT_STATUS[order.status];
   const goingToDelivery = next === 'OUT_FOR_DELIVERY';
 
-  // Sugere o bairro pelo texto do endereço: match exato, depois parcial.
+  // Sugere o bairro pelo texto do endereço: match exato, depois parcial seguro.
   const suggested = order.addressNeighborhood
     ? (neighborhoods.find(
         (n) => normalize(n.name) === normalize(order.addressNeighborhood ?? ''),
@@ -309,7 +309,7 @@ function OrderCard({
       neighborhoods.find((n) => {
         const a = normalize(n.name);
         const b = normalize(order.addressNeighborhood ?? '');
-        return a.includes(b) || b.includes(a);
+        return b.length >= 4 && (a.includes(b) || b.includes(a));
       }))
     : undefined;
 
