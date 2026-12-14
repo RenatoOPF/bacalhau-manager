@@ -29,6 +29,59 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
   CANCELED: 'Cancelado',
 };
 
+const STATUS_SUMMARY_ITEMS: {
+  status: OrderStatus;
+  singular: string;
+  plural: string;
+  activeClass: string;
+  dotClass: string;
+  hideWhenZero?: boolean;
+}[] = [
+  {
+    status: 'RECEIVED',
+    singular: 'pedido recebido',
+    plural: 'pedidos recebidos',
+    activeClass: 'border-gray-300 bg-gray-100 text-gray-800',
+    dotClass: 'bg-gray-500',
+  },
+  {
+    status: 'IN_PREPARATION',
+    singular: 'pedido em preparo',
+    plural: 'pedidos em preparo',
+    activeClass: 'border-yellow-300 bg-yellow-100 text-yellow-900',
+    dotClass: 'bg-yellow-500',
+  },
+  {
+    status: 'READY',
+    singular: 'pedido pronto',
+    plural: 'pedidos prontos',
+    activeClass: 'border-brand-gold/60 bg-brand-gold/25 text-brand-ink',
+    dotClass: 'bg-brand-gold-dark',
+  },
+  {
+    status: 'OUT_FOR_DELIVERY',
+    singular: 'pedido saiu para entrega',
+    plural: 'pedidos saíram para entrega',
+    activeClass: 'border-blue-300 bg-blue-100 text-blue-900',
+    dotClass: 'bg-blue-500',
+  },
+  {
+    status: 'DELIVERED',
+    singular: 'pedido entregue',
+    plural: 'pedidos entregues',
+    activeClass: 'border-green-300 bg-green-100 text-green-900',
+    dotClass: 'bg-brand-green',
+  },
+  {
+    status: 'CANCELED',
+    singular: 'pedido cancelado',
+    plural: 'pedidos cancelados',
+    activeClass: 'border-red-300 bg-red-100 text-red-800',
+    dotClass: 'bg-brand-red',
+    hideWhenZero: true,
+  },
+];
+
 // Próximo status do fluxo (avanço feito pelo caixa/gerente).
 const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
   RECEIVED: 'IN_PREPARATION',
@@ -118,6 +171,20 @@ export default function CaixaPage() {
   const all = orders ?? [];
   const active = all.filter((o: Order) => !DONE_STATUSES.has(o.status));
   const done = all.filter((o: Order) => DONE_STATUSES.has(o.status));
+  const statusCounts = all.reduce<Record<OrderStatus, number>>(
+    (acc, order) => {
+      acc[order.status] = (acc[order.status] ?? 0) + 1;
+      return acc;
+    },
+    {
+      RECEIVED: 0,
+      IN_PREPARATION: 0,
+      READY: 0,
+      OUT_FOR_DELIVERY: 0,
+      DELIVERED: 0,
+      CANCELED: 0,
+    },
+  );
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
@@ -139,6 +206,38 @@ export default function CaixaPage() {
             + Novo pedido
           </Link>
         </div>
+      </div>
+
+      <div
+        className="mt-3 flex flex-wrap items-center gap-2"
+        aria-label="Resumo de pedidos por status"
+      >
+        {STATUS_SUMMARY_ITEMS.map(
+          ({ status, singular, plural, activeClass, dotClass, hideWhenZero }) => {
+            const count = statusCounts[status];
+            if (hideWhenZero && count === 0) return null;
+            return (
+              <span
+                key={status}
+                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                  count > 0
+                    ? activeClass
+                    : 'border-brand-cream-dark bg-white/60 text-brand-ink/45'
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    count > 0 ? dotClass : 'bg-brand-ink/20'
+                  }`}
+                />
+                <span>
+                  <strong className="font-mono font-bold">{count}</strong>{' '}
+                  {count === 1 ? singular : plural}
+                </span>
+              </span>
+            );
+          },
+        )}
       </div>
 
       {active.length === 0 && (
