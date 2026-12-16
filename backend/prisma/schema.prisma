@@ -338,6 +338,9 @@ model Order {
   cashierPrintedAt DateTime?
   kitchenPrintedAt DateTime?
 
+  // Data de agendamento ("YYYY-MM-DD"). Null = pedido imediato (hoje).
+  scheduledFor String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -350,6 +353,7 @@ model Order {
   @@index([paymentStatus, paidAt])
   @@index([courierId])
   @@index([courierId, createdAt])
+  @@index([scheduledFor])
 }
 
 model OrderItem {

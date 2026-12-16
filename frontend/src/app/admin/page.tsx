@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
 import { formatPhone } from '@/lib/phone';
+import { formatIsoDateBR } from '@/lib/date';
 import {
   api,
   auth,
@@ -119,10 +120,16 @@ function extractSizeTag(notes: string | null): { tag: string | null; rest: strin
 export default function CaixaPage() {
   const qc = useQueryClient();
   const [showDone, setShowDone] = useState(false);
+  const [showScheduled, setShowScheduled] = useState(false);
 
   const { data: orders } = useQuery({
     queryKey: ['orders'],
     queryFn: () => api.listOrders(),
+    refetchInterval: 180_000,
+  });
+  const { data: scheduledOrders } = useQuery({
+    queryKey: ['orders-scheduled'],
+    queryFn: () => api.listScheduledOrders(),
     refetchInterval: 180_000,
   });
   const { data: couriers } = useQuery({
@@ -148,27 +155,35 @@ export default function CaixaPage() {
       transports: ['websocket'],
       auth: { token: auth.getToken() },
     });
-    const refresh = () => qc.invalidateQueries({ queryKey: ['orders'] });
+    const refresh = () => {
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['orders-scheduled'] });
+    };
     socket.on('connect', refresh);
     socket.on('order:created', refresh);
     socket.on('order:status', refresh);
     socket.on('order:print-confirmed', ({ orderId, target }: { orderId: string; target: 'cashier' | 'kitchen' }) => {
-      qc.setQueryData<Order[]>(['orders'], (prev) =>
+      const applyPrint = (prev?: Order[]) =>
         prev?.map((o) =>
           o.id === orderId
             ? { ...o, ...(target === 'cashier' ? { cashierPrintedAt: new Date().toISOString() } : { kitchenPrintedAt: new Date().toISOString() }) }
             : o,
-        ),
-      );
+        );
+      qc.setQueryData<Order[]>(['orders'], applyPrint);
+      qc.setQueryData<Order[]>(['orders-scheduled'], applyPrint);
     });
     return () => {
       socket.disconnect();
     };
   }, [qc]);
 
-  const refresh = () => qc.invalidateQueries({ queryKey: ['orders'] });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['orders'] });
+    qc.invalidateQueries({ queryKey: ['orders-scheduled'] });
+  };
 
   const all = orders ?? [];
+  const scheduled = scheduledOrders ?? [];
   const active = all.filter((o: Order) => !DONE_STATUSES.has(o.status));
   const done = all.filter((o: Order) => DONE_STATUSES.has(o.status));
   const statusCounts = all.reduce<Record<OrderStatus, number>>(
@@ -283,6 +298,33 @@ export default function CaixaPage() {
           )}
         </div>
       )}
+
+      {scheduled.length > 0 && (
+        <div className="mt-8">
+          <button
+            className="flex items-center gap-2 text-sm font-medium text-brand-ink/60 hover:text-brand-ink"
+            onClick={() => setShowScheduled((v) => !v)}
+          >
+            <span>{showScheduled ? '▾' : '▸'}</span>
+            Agendados futuros ({scheduled.length})
+          </button>
+
+          {showScheduled && (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {scheduled.map((order: Order) => (
+                <OrderCard
+                  key={order.id}
+                  order={order}
+                  couriers={couriers ?? []}
+                  neighborhoods={neighborhoods ?? []}
+                  onChange={refresh}
+                  isFutureScheduled
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </main>
   );
 }
@@ -292,11 +334,13 @@ function OrderCard({
   couriers,
   neighborhoods,
   onChange,
+  isFutureScheduled = false,
 }: {
   order: Order;
   couriers: Courier[];
   neighborhoods: Neighborhood[];
   onChange: () => void;
+  isFutureScheduled?: boolean;
 }) {
   const next = NEXT_STATUS[order.status];
   const goingToDelivery = next === 'OUT_FOR_DELIVERY';
@@ -390,9 +434,16 @@ function OrderCard({
               {order.notes.match(/#\S+/)?.[0] ?? order.notes}
             </span>
           )}
+          {order.scheduledFor && (
+            <span className="rounded bg-purple-100 px-2 py-0.5 text-xs font-semibold text-purple-800">
+              {isFutureScheduled
+                ? `Agendado: ${formatIsoDateBR(order.scheduledFor)}`
+                : 'Agendado'}
+            </span>
+          )}
         </span>
         <span className="rounded-full bg-brand-gold/25 px-2.5 py-1 text-xs font-semibold text-brand-ink">
-          {STATUS_LABEL[order.status]}
+          {isFutureScheduled ? 'Agendado' : STATUS_LABEL[order.status]}
         </span>
       </div>
 
@@ -562,7 +613,7 @@ function OrderCard({
         </div>
       ) : (
         <div className="mt-3 flex flex-wrap gap-2">
-          {next && (
+          {!isFutureScheduled && next && (
             <button
               className="btn-primary flex-1 px-3 py-2 text-sm"
               onClick={onNext}
@@ -570,15 +621,16 @@ function OrderCard({
               → {STATUS_LABEL[next]}
             </button>
           )}
-          {(order.status === 'OUT_FOR_DELIVERY' || order.status === 'DELIVERED') && (
-            <button
-              className="btn-outline px-3 py-2 text-sm"
-              disabled={reopen.isPending}
-              onClick={() => reopen.mutate()}
-            >
-              {reopen.isPending ? '…' : '↩ Reabrir'}
-            </button>
-          )}
+          {!isFutureScheduled &&
+            (order.status === 'OUT_FOR_DELIVERY' || order.status === 'DELIVERED') && (
+              <button
+                className="btn-outline px-3 py-2 text-sm"
+                disabled={reopen.isPending}
+                onClick={() => reopen.mutate()}
+              >
+                {reopen.isPending ? '…' : '↩ Reabrir'}
+              </button>
+            )}
           <button
             className="btn-outline px-2.5 py-2 text-sm"
             disabled={reprintCashier.isPending}

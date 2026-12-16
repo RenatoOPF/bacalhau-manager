@@ -50,3 +50,37 @@ export function previousPeriod(
   const prevStart = new Date(prevEnd.getTime() - (days - 1) * dayMs);
   return { prevFrom: localDay(prevStart), prevTo: localDay(prevEnd) };
 }
+
+/**
+ * Filtro operacional de um único dia ("YYYY-MM-DD") para pedidos:
+ * - Imediatos (`scheduledFor = null`): filtrados por `createdAt`.
+ * - Agendados (`scheduledFor != null`): aparecem apenas na data agendada.
+ */
+export function orderOperationalDayWhere(date: string) {
+  const { start, end } = dayRange(date);
+  return {
+    OR: [
+      { scheduledFor: null, createdAt: { gte: start, lt: end } },
+      { scheduledFor: date },
+    ],
+  };
+}
+
+/**
+ * Filtro operacional de período ("YYYY-MM-DD") para pedidos:
+ * - Imediatos (`scheduledFor = null`): filtrados por `createdAt`.
+ * - Agendados (`scheduledFor != null`): filtrados por `scheduledFor`.
+ */
+export function orderOperationalPeriodWhere(from?: string, to?: string) {
+  const createdAt = periodFilter(from, to);
+  if (!createdAt) return undefined;
+  const scheduledFor: { gte?: string; lte?: string } = {};
+  if (from) scheduledFor.gte = from;
+  if (to) scheduledFor.lte = to;
+  return {
+    OR: [
+      { scheduledFor: null, createdAt },
+      { scheduledFor },
+    ],
+  };
+}

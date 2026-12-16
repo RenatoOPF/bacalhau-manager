@@ -6,7 +6,12 @@ import {
 import { PaymentMethod, PaymentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { dayRange, localDay, periodFilter } from '../common/date-range';
+import {
+  dayRange,
+  localDay,
+  orderOperationalDayWhere,
+  periodFilter,
+} from '../common/date-range';
 import { resetOrderNumber } from '../common/daily-number';
 
 @Injectable()
@@ -48,12 +53,12 @@ export class CashService {
     return { closed: true };
   }
 
-  /** Pedidos do dia pendentes de cobrança presencial (exclui pagamentos online). */
+  /** Pedidos do dia pendentes de cobrança presencial (exclui pagamentos online e agendados futuros). */
   pendingPayments() {
-    const { start, end } = dayRange(localDay(new Date()));
+    const today = localDay(new Date());
     return this.prisma.order.findMany({
       where: {
-        createdAt: { gte: start, lt: end },
+        ...orderOperationalDayWhere(today),
         paymentStatus: PaymentStatus.PENDING,
         paymentMethod: { not: PaymentMethod.ONLINE },
         status: { not: 'CANCELED' },

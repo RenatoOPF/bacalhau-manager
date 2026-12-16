@@ -10,6 +10,18 @@ export function isoToday(): string {
   return localIsoDate(new Date());
 }
 
+export function isoTomorrow(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return localIsoDate(d);
+}
+
+/** Formata "YYYY-MM-DD" como "DD/MM/YYYY". */
+export function formatIsoDateBR(iso: string): string {
+  const [y, m, d] = iso.split('-');
+  return d && m && y ? `${d}/${m}/${y}` : iso;
+}
+
 export function isoDaysAgo(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() - days);

@@ -7,7 +7,12 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StockService } from '../stock/stock.service';
-import { localDay, periodFilter, previousPeriod } from '../common/date-range';
+import {
+  localDay,
+  orderOperationalPeriodWhere,
+  periodFilter,
+  previousPeriod,
+} from '../common/date-range';
 
 /**
  * Relatórios baseados em vendas realizadas (pedidos PAGOS), usando `paidAt`
@@ -138,12 +143,11 @@ export class ReportsService {
     });
   }
 
-  /** Taxa de cancelamento no período (por data de criação) e valor perdido. */
+  /** Taxa de cancelamento no período (por data operacional) e valor perdido. */
   async cancellations(from?: string, to?: string) {
     return this.cached(`cancellations:${from ?? ''}:${to ?? ''}`, async () => {
-      const where: Prisma.OrderWhereInput = {};
-      const createdAt = periodFilter(from, to);
-      if (createdAt) where.createdAt = createdAt;
+      const dateWhere = orderOperationalPeriodWhere(from, to);
+      const where: Prisma.OrderWhereInput = dateWhere ? { ...dateWhere } : {};
 
       const [total, canceledAgg] = await Promise.all([
         this.prisma.order.count({ where }),
@@ -350,9 +354,11 @@ export class ReportsService {
    * criação (operacional). Inclui entregas sem entregador designado à parte.
    */
   async couriers(from?: string, to?: string) {
-    const where: Prisma.OrderWhereInput = { courierId: { not: null } };
-    const createdAt = periodFilter(from, to);
-    if (createdAt) where.createdAt = createdAt;
+    const dateWhere = orderOperationalPeriodWhere(from, to);
+    const where: Prisma.OrderWhereInput = {
+      courierId: { not: null },
+      ...(dateWhere ?? {}),
+    };
 
     const grouped = await this.prisma.order.groupBy({
       by: ['courierId'],
@@ -385,9 +391,11 @@ export class ReportsService {
 
   /** Pedidos detalhados de um entregador específico no período (visão admin). */
   async courierOrders(courierId: string, from?: string, to?: string) {
-    const where: Prisma.OrderWhereInput = { courierId };
-    const createdAt = periodFilter(from, to);
-    if (createdAt) where.createdAt = createdAt;
+    const dateWhere = orderOperationalPeriodWhere(from, to);
+    const where: Prisma.OrderWhereInput = {
+      courierId,
+      ...(dateWhere ?? {}),
+    };
 
     return this.prisma.order.findMany({
       where,
@@ -429,7 +437,7 @@ export class ReportsService {
    * ter saído para o endereço (courierId preenchido).
    */
   async courierCostCents(from?: string, to?: string): Promise<number> {
-    const createdAt = periodFilter(from, to);
+    const dateWhere = orderOperationalPeriodWhere(from, to);
     const agg = await this.prisma.order.aggregate({
       where: {
         courierId: { not: null },
@@ -437,7 +445,7 @@ export class ReportsService {
           this.paidWhere(from, to),
           {
             status: OrderStatus.CANCELED,
-            ...(createdAt ? { createdAt } : {}),
+            ...(dateWhere ?? {}),
           },
         ],
       },

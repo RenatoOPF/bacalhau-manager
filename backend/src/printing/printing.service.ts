@@ -74,6 +74,12 @@ function prettyPayment(method: string, status: string): string {
   return `${m} (${status === 'PAID' ? 'pago' : 'pendente'})`;
 }
 
+/** Formata data ISO "YYYY-MM-DD" como "DD/MM/YYYY". */
+function formatIsoDate(iso: string): string {
+  const [y, m, d] = iso.split('-');
+  return d && m && y ? `${d}/${m}/${y}` : iso;
+}
+
 /** Data e hora do pedido, ex.: "14/07/2026 11:49" (hora local do caixa). */
 function formatDateTime(date: Date): string {
   const d = new Date(date);
@@ -161,6 +167,11 @@ export class PrintingService implements OnApplicationBootstrap, OnApplicationShu
     p.println('BACALHAU & CIA');
     p.bold(false);
     p.println(`Pedido #${order.dailyNumber}`);
+    if (order.scheduledFor) {
+      p.bold(true);
+      p.println(`*** AGENDADO: ${formatIsoDate(order.scheduledFor)} ***`);
+      p.bold(false);
+    }
     // Pedido externo: referência do canal (ex.: "iFood #8156").
     if (order.channel !== OrderChannel.OWN && order.notes) {
       p.println(order.notes);
@@ -263,6 +274,11 @@ export class PrintingService implements OnApplicationBootstrap, OnApplicationShu
     }
     p.setTextNormal();
     p.println(`PEDIDO #${order.dailyNumber}`);
+    if (order.scheduledFor) {
+      p.bold(true);
+      p.println(`*** AGENDADO: ${formatIsoDate(order.scheduledFor)} ***`);
+      p.bold(false);
+    }
     // Pedido externo: referência do canal (ex.: "iFood #8156").
     if (order.channel !== OrderChannel.OWN && order.notes) {
       p.println(order.notes);

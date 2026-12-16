@@ -7,6 +7,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
   MinLength,
@@ -97,6 +98,14 @@ export class CreateOrderDto {
   @IsOptional()
   @IsString()
   couponCode?: string;
+
+  // Data de agendamento ("YYYY-MM-DD"), aceita apenas para pedidos criados pela equipe.
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'Data de agendamento inválida (use YYYY-MM-DD)',
+  })
+  scheduledFor?: string;
 
   @IsArray()
   @ArrayMinSize(1)

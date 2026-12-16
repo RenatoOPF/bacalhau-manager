@@ -10,8 +10,11 @@ import { localDay } from './date-range';
  * Atômico via INSERT ... ON CONFLICT — dois pedidos simultâneos nunca recebem
  * o mesmo número.
  */
-export async function nextDailyNumber(prisma: PrismaService): Promise<number> {
-  const day = localDay(new Date());
+export async function nextDailyNumber(
+  prisma: PrismaService,
+  date?: string,
+): Promise<number> {
+  const day = date ?? localDay(new Date());
   const rows = await prisma.$queryRaw<{ lastNumber: number }[]>`
     INSERT INTO "DailyCounter" ("date", "lastNumber") VALUES (${day}, 1)
     ON CONFLICT ("date")

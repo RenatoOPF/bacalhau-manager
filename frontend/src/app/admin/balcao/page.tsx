@@ -11,6 +11,7 @@ import {
   type Neighborhood,
 } from '@/lib/api';
 import { maskPhone, formatPhone } from '@/lib/phone';
+import { formatIsoDateBR, isoToday, isoTomorrow } from '@/lib/date';
 
 interface CartLine {
   menuItemId: string;
@@ -292,7 +293,13 @@ export default function BalcaoPage() {
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'PIX'>('CASH');
   const [trocoInput, setTrocoInput] = useState('');
   const [discountInput, setDiscountInput] = useState('');
-  const [success, setSuccess] = useState<{ dailyNumber: number; protocol: number } | null>(null);
+  const [isScheduled, setIsScheduled] = useState(false);
+  const [scheduledFor, setScheduledFor] = useState(() => isoTomorrow());
+  const [success, setSuccess] = useState<{
+    dailyNumber: number;
+    protocol: number;
+    scheduledFor?: string | null;
+  } | null>(null);
   const [pendingAddressSave, setPendingAddressSave] = useState<PendingAddressSave | null>(null);
   const [addressSaved, setAddressSaved] = useState(false);
   const [search, setSearch] = useState('');
@@ -395,7 +402,8 @@ export default function BalcaoPage() {
   const canSubmit =
     Object.keys(cart).length > 0 &&
     (deliveryMode === 'coleta' || street.trim().length > 0) &&
-    (paymentMethod !== 'CASH' || trocoCents === 0 || trocoCents >= totalCents);
+    (paymentMethod !== 'CASH' || trocoCents === 0 || trocoCents >= totalCents) &&
+    (!isScheduled || scheduledFor > isoToday());
 
   function resetForm() {
     setCart({});
@@ -411,6 +419,8 @@ export default function BalcaoPage() {
     setSelectedNeighborhoodId(null);
     setDiscountInput('');
     setTrocoInput('');
+    setIsScheduled(false);
+    setScheduledFor(isoTomorrow());
     setPendingAddressSave(null);
     setAddressSaved(false);
   }
@@ -432,6 +442,7 @@ export default function BalcaoPage() {
         notes: notes.trim() || undefined,
         paymentMethod,
         discountCents: discountCents || undefined,
+        scheduledFor: isScheduled ? scheduledFor : undefined,
         items,
       };
 
@@ -469,7 +480,11 @@ export default function BalcaoPage() {
         });
       }
 
-      setSuccess({ dailyNumber: order.dailyNumber, protocol: order.protocol });
+      setSuccess({
+        dailyNumber: order.dailyNumber,
+        protocol: order.protocol,
+        scheduledFor: order.scheduledFor,
+      });
       setCart({});
       setDeliveryMode('delivery');
       setCustomerName('');
@@ -483,8 +498,11 @@ export default function BalcaoPage() {
       setSelectedNeighborhoodId(null);
       setDiscountInput('');
       setTrocoInput('');
+      setIsScheduled(false);
+      setScheduledFor(isoTomorrow());
       setAddressSaved(false);
       qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['orders-scheduled'] });
     },
   });
 
@@ -548,8 +566,16 @@ export default function BalcaoPage() {
       {success && (
         <div className="mt-4 rounded-lg border-2 border-brand-gold bg-brand-gold/10 p-4">
           <p className="font-bold text-brand-ink">
-            Pedido #{success.dailyNumber} criado com sucesso!
+            {success.scheduledFor
+              ? `Pedido #${success.dailyNumber} agendado para ${formatIsoDateBR(success.scheduledFor)}!`
+              : `Pedido #${success.dailyNumber} criado com sucesso!`}
           </p>
+          {success.scheduledFor && (
+            <p className="mt-1 text-xs text-brand-ink/70">
+              Enviado para impressão no caixa e na cozinha. Entrará na fila e no caixa automaticamente em{' '}
+              <strong>{formatIsoDateBR(success.scheduledFor)}</strong>.
+            </p>
+          )}
 
           {pendingAddressSave && !addressSaved && (
             <div className="mt-3 flex items-center gap-3 rounded-lg bg-white/60 px-3 py-2 text-sm">
@@ -867,6 +893,46 @@ export default function BalcaoPage() {
               />
             </div>
 
+            {/* Agendamento */}
+            <div className="rounded-lg border border-brand-cream-dark bg-brand-cream/40 p-2.5">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-brand-ink">
+                <input
+                  type="checkbox"
+                  checked={isScheduled}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setIsScheduled(checked);
+                    if (checked && scheduledFor <= isoToday()) {
+                      setScheduledFor(isoTomorrow());
+                    }
+                  }}
+                  className="h-4 w-4 accent-brand-red"
+                />
+                <span>Agendar para outro dia</span>
+              </label>
+              {isScheduled && (
+                <div className="mt-2 space-y-1.5">
+                  <input
+                    type="date"
+                    min={isoTomorrow()}
+                    value={scheduledFor}
+                    onChange={(e) => setScheduledFor(e.target.value)}
+                    className="input w-full p-2 text-sm"
+                  />
+                  {scheduledFor <= isoToday() ? (
+                    <p className="text-xs text-brand-red">
+                      Escolha uma data a partir de amanhã.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-brand-ink/60">
+                      Imprime agora no caixa e na cozinha; entra na fila e no caixa em{' '}
+                      <strong>{formatIsoDateBR(scheduledFor)}</strong>.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
             {createOrder.isError && (
               <p className="text-sm text-brand-red">Erro ao criar pedido. Tente novamente.</p>
             )}
@@ -879,7 +945,13 @@ export default function BalcaoPage() {
               disabled={!canSubmit || createOrder.isPending}
               onClick={() => createOrder.mutate()}
             >
-              {createOrder.isPending ? 'Criando…' : 'Criar pedido'}
+              {createOrder.isPending
+                ? isScheduled
+                  ? 'Agendando…'
+                  : 'Criando…'
+                : isScheduled
+                ? 'Agendar pedido'
+                : 'Criar pedido'}
             </button>
           </div>
         </div>

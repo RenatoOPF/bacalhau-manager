@@ -105,6 +105,14 @@ export class OrdersController {
     return this.orders.list(status);
   }
 
+  /** Pedidos agendados para datas futuras. */
+  @Get('scheduled')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.MANAGER)
+  listScheduled() {
+    return this.orders.listScheduled();
+  }
+
   /** Visão pública da cozinha: pedidos ativos sem dados pessoais. */
   @Get('kitchen')
   kitchen() {

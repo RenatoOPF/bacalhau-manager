@@ -10,7 +10,12 @@ import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { AssignDeliveryDto } from './dto/assign-delivery.dto';
 import { nextDailyNumber } from '../common/daily-number';
-import { dayRange, localDay, periodFilter } from '../common/date-range';
+import {
+  dayRange,
+  localDay,
+  orderOperationalDayWhere,
+  orderOperationalPeriodWhere,
+} from '../common/date-range';
 import { StockService } from '../stock/stock.service';
 import { PrintConfigService } from '../printing/print-config.service';
 import { CouponsService } from '../coupons/coupons.service';
@@ -97,7 +102,26 @@ export class OrdersService {
       }
     }
 
-    const dailyNumber = await nextDailyNumber(this.prisma);
+    // Agendamento (apenas equipe no balcão): "YYYY-MM-DD" futuro.
+    // Se a data informada for hoje, trata como pedido imediato (null).
+    const today = localDay(new Date());
+    let scheduledFor: string | null = null;
+    if (isStaff && dto.scheduledFor) {
+      dayRange(dto.scheduledFor); // valida data real
+      if (dto.scheduledFor < today) {
+        throw new BadRequestException(
+          'A data de agendamento não pode ser anterior a hoje',
+        );
+      }
+      if (dto.scheduledFor > today) {
+        scheduledFor = dto.scheduledFor;
+      }
+    }
+
+    const dailyNumber = await nextDailyNumber(
+      this.prisma,
+      scheduledFor ?? undefined,
+    );
     const customerPhone = dto.customerPhone?.replace(/\D/g, '') || undefined;
 
     // Cupom: tem precedência sobre discountCents manual quando informado.
@@ -138,6 +162,7 @@ export class OrdersService {
           discountCents,
           couponId,
           couponCode,
+          scheduledFor,
           items: { create: itemsData },
         },
         include: { items: true },
@@ -210,12 +235,12 @@ export class OrdersService {
     this.logger.log(`Cliente auto-salvo: ${customer.id} (${dto.customerPhone})`);
   }
 
-  /** Visão da cozinha: pedidos ativos de hoje, sem dados pessoais do cliente. */
+  /** Visão da cozinha: pedidos ativos de hoje (inclui agendados para hoje), sem dados pessoais. */
   listForKitchen() {
-    const { start, end } = dayRange(localDay(new Date()));
+    const today = localDay(new Date());
     return this.prisma.order.findMany({
       where: {
-        createdAt: { gte: start, lt: end },
+        ...orderOperationalDayWhere(today),
         status: { in: ['RECEIVED', 'IN_PREPARATION', 'READY'] },
       },
       orderBy: { dailyNumber: 'asc' },
@@ -225,6 +250,7 @@ export class OrdersService {
         channel: true,
         status: true,
         notes: true,
+        scheduledFor: true,
         createdAt: true,
         customerName: true,
         items: {
@@ -240,15 +266,31 @@ export class OrdersService {
     });
   }
 
-  /** Fila do caixa: apenas os pedidos do dia atual (ou filtrados por status). */
+  /** Fila do caixa: apenas os pedidos do dia atual (inclui agendados para hoje). */
   list(status?: OrderStatus) {
-    const { start, end } = dayRange(localDay(new Date()));
+    const today = localDay(new Date());
     return this.prisma.order.findMany({
       where: {
-        createdAt: { gte: start, lt: end },
+        ...orderOperationalDayWhere(today),
         ...(status ? { status } : {}),
       },
       orderBy: { createdAt: 'desc' },
+      include: {
+        items: true,
+        courier: { select: { id: true, name: true } },
+      },
+    });
+  }
+
+  /** Pedidos agendados para datas futuras (ainda não entraram na fila de hoje). */
+  listScheduled() {
+    const today = localDay(new Date());
+    return this.prisma.order.findMany({
+      where: {
+        scheduledFor: { gt: today },
+        status: { not: OrderStatus.CANCELED },
+      },
+      orderBy: [{ scheduledFor: 'asc' }, { createdAt: 'asc' }],
       include: {
         items: true,
         courier: { select: { id: true, name: true } },
@@ -375,17 +417,14 @@ export class OrdersService {
 
   /** Pedidos atribuídos ao entregador autenticado. Sem datas = dia atual. */
   listForCourier(courierId: string, from?: string, to?: string) {
-    const createdAt =
+    const dateWhere =
       from || to
-        ? periodFilter(from, to)
-        : (() => {
-            const { start, end } = dayRange(localDay(new Date()));
-            return { gte: start, lt: end };
-          })();
+        ? orderOperationalPeriodWhere(from, to)
+        : orderOperationalDayWhere(localDay(new Date()));
     return this.prisma.order.findMany({
       where: {
         courierId,
-        createdAt,
+        ...(dateWhere ?? {}),
       },
       orderBy: { createdAt: 'asc' },
       select: {

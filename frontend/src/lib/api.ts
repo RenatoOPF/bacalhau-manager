@@ -184,6 +184,8 @@ export interface Order {
   // Confirmação de impressão (preenchido pelo worker após imprimir com sucesso).
   cashierPrintedAt?: string | null;
   kitchenPrintedAt?: string | null;
+  // Data de agendamento ("YYYY-MM-DD"), quando agendado para outro dia.
+  scheduledFor?: string | null;
 }
 
 export interface CourierOrder {
@@ -537,6 +539,7 @@ export interface CreateOrderPayload {
   notes?: string;
   discountCents?: number;
   couponCode?: string;
+  scheduledFor?: string;
   items: {
     menuItemId: string;
     optionId?: string;
@@ -866,6 +869,7 @@ export const api = {
     }),
   listOrders: (status?: OrderStatus) =>
     request<Order[]>(`/orders${status ? `?status=${status}` : ''}`),
+  listScheduledOrders: () => request<Order[]>('/orders/scheduled'),
   trackOrder: (protocol: number) =>
     request<TrackedOrder>(`/orders/track/${protocol}`),
   updateStatus: (id: string, status: OrderStatus) =>
