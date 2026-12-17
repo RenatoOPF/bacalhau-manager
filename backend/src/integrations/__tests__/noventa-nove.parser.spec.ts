@@ -182,4 +182,52 @@ describe('parseNoventa_Nove', () => {
       expect(parsedDashApt?.addressNeighborhood).toBe('Pajuçara');
     });
   });
+
+  describe('comanda com margem esquerda (recuo uniforme)', () => {
+    it('parseia corretamente comanda com 4 espaços de margem à esquerda', () => {
+      const receipt = [
+        '    ----------------------------------------',
+        '',
+        '    99Food',
+        '',
+        '    Bacalhau & Cia',
+        '    ----------------------------------------',
+        '                #467001',
+        '',
+        '            Cliente Exemplo',
+        '    ----------------------------------------',
+        '    Telefone  (082)99990000 Localizador:3968',
+        '              3467',
+        '    Endereço:  Condomínio Residencial Mangab',
+        '               eiras Avenida Comendador Gust',
+        '               avo Paiva, 2220 Mangabeiras,',
+        '               Maceió - AL bl 10 apt 101',
+        '    ----------------------------------------',
+        '    1x Executivo de Moqueca de Peixe R$59,99',
+        '      [Acompanhamento]',
+        '      1x Arroz Branco                 R$0,00',
+        '    ----------------------------------------',
+        '    Total do pedido                  R$35,61',
+        '    Cobrar do cliente                 R$0,00',
+        '    ----------------------------------------',
+      ];
+
+      expect(isNoventa_Nove(receipt)).toBe(true);
+      const parsed = parseNoventa_Nove(receipt);
+      expect(parsed).not.toBeNull();
+      expect(parsed!.externalId).toBe('39683467');
+      expect(parsed!.shortNumber).toBe('467001');
+      expect(parsed!.customerName).toBe('Cliente Exemplo');
+      expect(parsed!.addressNeighborhood).toBe('Mangabeiras');
+      expect(parsed!.addressStreet).toBe(
+        'Condomínio Residencial Mangabeiras Avenida Comendador Gustavo Paiva, 2220 Mangabeiras, Maceió - AL bl 10 apt 101',
+      );
+      expect(parsed!.items).toHaveLength(1);
+      expect(parsed!.items[0].name).toBe('Executivo de Moqueca de Peixe');
+      expect(parsed!.items[0].priceCents).toBe(5999);
+      expect(parsed!.items[0].notes).toBe('1 Arroz Branco');
+      expect(parsed!.totalCents).toBe(3561);
+      expect(parsed!.paidOnline).toBe(true);
+    });
+  });
 });

@@ -57,7 +57,21 @@ export function isNoventa_Nove(lines: string[]): boolean {
  *   completam o nome. Se a linha original tinha 2+ espaços antes de "R$", o
  *   corte foi em fronteira de palavra → inserimos um espaço ao recompor.
  */
-export function parseNoventa_Nove(lines: string[]): ParsedExternalOrder | null {
+/** Remove margem esquerda comum a todas as linhas não-vazias (ex.: recuo da 99Food). */
+function dedentLines(rawLines: string[]): string[] {
+  let minIndent = Infinity;
+  for (const l of rawLines) {
+    if (!l.trim()) continue;
+    const indent = l.match(/^\s*/)?.[0].length ?? 0;
+    if (indent < minIndent) minIndent = indent;
+    if (minIndent === 0) return rawLines;
+  }
+  if (!Number.isFinite(minIndent) || minIndent === 0) return rawLines;
+  return rawLines.map((l) => l.slice(minIndent));
+}
+
+export function parseNoventa_Nove(rawLines: string[]): ParsedExternalOrder | null {
+  const lines = dedentLines(rawLines);
   // Texto compactado (sem espaços) para encontrar campos que quebram entre linhas
   const compact = lines.join('').replace(/\s+/g, '');
 
@@ -99,7 +113,7 @@ export function parseNoventa_Nove(lines: string[]): ParsedExternalOrder | null {
     const firstPart = lines[endIdx].replace(/Endere.o:\s*/i, '').trim();
     const addrParts = firstPart ? [firstPart] : [];
     for (let i = endIdx + 1; i < lines.length; i++) {
-      if (lines[i].startsWith('---')) break;
+      if (lines[i].trimStart().startsWith('---')) break;
       const s = lines[i].trim();
       if (s) addrParts.push(s);
     }
