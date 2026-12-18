@@ -1,5 +1,4 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
-import * as net from 'net';
 import {
   printer as ThermalPrinter,
   types as PrinterTypes,
@@ -108,24 +107,6 @@ export function parseTcpEndpoint(iface: string): { host: string; port: number } 
   const m = iface.match(/^tcp:\/\/([^:/]+)(?::(\d+))?$/i);
   if (!m) return null;
   return { host: m[1], port: m[2] ? Number(m[2]) : 9100 };
-}
-
-/** Testa rapidamente se uma porta TCP está acessível (sem enviar bytes para a impressora). */
-function probeTcp(host: string, port: number, timeoutMs = 1500): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ host, port });
-    let done = false;
-    const finish = (ok: boolean) => {
-      if (done) return;
-      done = true;
-      socket.destroy();
-      resolve(ok);
-    };
-    socket.setTimeout(timeoutMs);
-    socket.once('connect', () => finish(true));
-    socket.once('timeout', () => finish(false));
-    socket.once('error', () => finish(false));
-  });
 }
 
 /**
@@ -279,48 +260,42 @@ export class PrintingService implements OnApplicationBootstrap, OnApplicationShu
   }
 
   /**
-   * Escolhe a interface ativa quando há múltiplos endereços de fallback
-   * separados por vírgula (ex.: "tcp://192.168.1.104:9100,tcp://192.168.1.102:9100").
-   * Testa primeiro o último endereço que funcionou; se não responder em ~1,5s,
-   * sonda os demais em paralelo e memoriza o primeiro que aceitar conexão.
+   * Imprime o ticket da cozinha tentando o último endereço que funcionou
+   * diretamente (sem abrir conexão TCP vazia antes, o que pode travar pontes
+   * raw/USB na porta 9100). Só testa os demais IPs da lista se o envio falhar.
    */
-  private async resolveInterface(slot: string, candidates: string[]): Promise<string> {
-    if (candidates.length === 1) return candidates[0];
-
-    const preferred = this.lastActiveInterface.get(slot);
+  private async printKitchenSlot(
+    label: string,
+    candidates: string[],
+    order: OrderWithItems,
+  ): Promise<void> {
+    const preferred = this.lastActiveInterface.get(label);
     const ordered =
       preferred && candidates.includes(preferred)
         ? [preferred, ...candidates.filter((c) => c !== preferred)]
         : candidates;
 
-    const first = ordered[0];
-    const firstTcp = parseTcpEndpoint(first);
-    if (!firstTcp || (await probeTcp(firstTcp.host, firstTcp.port))) {
-      this.lastActiveInterface.set(slot, first);
-      return first;
-    }
-
-    const rest = ordered.slice(1);
-    try {
-      const winner = await Promise.any(
-        rest.map(async (iface) => {
-          const tcp = parseTcpEndpoint(iface);
-          if (!tcp) return iface;
-          const ok = await probeTcp(tcp.host, tcp.port);
-          if (!ok) throw new Error(`unreachable: ${iface}`);
-          return iface;
-        }),
-      );
-      if (this.lastActiveInterface.get(slot) !== winner) {
-        this.logger.log(`[${slot}] endereço ativo atualizado para ${winner}`);
+    let lastErr: unknown;
+    for (const iface of ordered) {
+      try {
+        const p = this.buildPrinter(iface);
+        this.applyKitchenContent(p, order);
+        await this.execute(p, label, order.protocol);
+        if (ordered.length > 1 && this.lastActiveInterface.get(label) !== iface) {
+          this.logger.log(`[${label}] endereço ativo atualizado para ${iface}`);
+        }
+        this.lastActiveInterface.set(label, iface);
+        return;
+      } catch (err) {
+        lastErr = err;
+        if (ordered.length > 1) {
+          this.logger.warn(
+            `[${label}] falha em ${iface} (pedido #${order.protocol}), tentando próximo endereço: ${errMsg(err)}`,
+          );
+        }
       }
-      this.lastActiveInterface.set(slot, winner);
-      return winner;
-    } catch {
-      throw new Error(
-        `[${slot}] nenhum endereço respondeu (${candidates.join(', ')})`,
-      );
     }
+    throw lastErr ?? new Error(`[${label}] falha ao imprimir pedido #${order.protocol}`);
   }
 
   /** Ticket da cozinha: número + itens + observações. NUNCA inclui endereço. */
@@ -340,12 +315,9 @@ export class PrintingService implements OnApplicationBootstrap, OnApplicationShu
     ];
 
     const results = await Promise.allSettled(
-      slots.map(async ({ label, candidates }) => {
-        const iface = await this.resolveInterface(label, candidates);
-        const p = this.buildPrinter(iface);
-        this.applyKitchenContent(p, order);
-        return this.execute(p, label, order.protocol);
-      }),
+      slots.map(({ label, candidates }) =>
+        this.printKitchenSlot(label, candidates, order),
+      ),
     );
 
     const failures = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
