@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import * as net from 'net';
 import {
   printer as ThermalPrinter,
   types as PrinterTypes,
@@ -87,6 +88,46 @@ function formatDateTime(date: Date): string {
   return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
 
+/** Quebra uma string de interfaces separadas por vírgula em candidatos únicos. */
+export function parseInterfaceCandidates(raw?: string): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      list.push(trimmed);
+    }
+  }
+  return list;
+}
+
+/** Extrai host e porta de uma interface "tcp://host[:port]" (porta padrão 9100). */
+export function parseTcpEndpoint(iface: string): { host: string; port: number } | null {
+  const m = iface.match(/^tcp:\/\/([^:/]+)(?::(\d+))?$/i);
+  if (!m) return null;
+  return { host: m[1], port: m[2] ? Number(m[2]) : 9100 };
+}
+
+/** Testa rapidamente se uma porta TCP está acessível (sem enviar bytes para a impressora). */
+function probeTcp(host: string, port: number, timeoutMs = 1500): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host, port });
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+  });
+}
+
 /**
  * Impressão dos tickets via ESC/POS. As duas impressoras são acionadas
  * pelo PC do caixa (ponto central de impressão).
@@ -100,6 +141,9 @@ export class PrintingService implements OnApplicationBootstrap, OnApplicationShu
   private readonly logger = new Logger(PrintingService.name);
   private readonly width = Number(process.env.PRINTER_WIDTH ?? 32);
   private readonly keepaliveTimers: NodeJS.Timeout[] = [];
+  // Lembra o último IP que respondeu por slot (ex.: "COZINHA") para evitar
+  // sondar IPs inativos a cada pedido quando há lista de fallback no .env.
+  private readonly lastActiveInterface = new Map<string, string>();
 
   // DLE EOT 1 — consulta de status em tempo real: não avança papel nem altera estado.
   private static readonly KEEPALIVE_CMD = Buffer.from([0x10, 0x04, 0x01]);
@@ -234,22 +278,73 @@ export class PrintingService implements OnApplicationBootstrap, OnApplicationShu
     await this.execute(p, 'CAIXA', order.protocol);
   }
 
+  /**
+   * Escolhe a interface ativa quando há múltiplos endereços de fallback
+   * separados por vírgula (ex.: "tcp://192.168.1.104:9100,tcp://192.168.1.102:9100").
+   * Testa primeiro o último endereço que funcionou; se não responder em ~1,5s,
+   * sonda os demais em paralelo e memoriza o primeiro que aceitar conexão.
+   */
+  private async resolveInterface(slot: string, candidates: string[]): Promise<string> {
+    if (candidates.length === 1) return candidates[0];
+
+    const preferred = this.lastActiveInterface.get(slot);
+    const ordered =
+      preferred && candidates.includes(preferred)
+        ? [preferred, ...candidates.filter((c) => c !== preferred)]
+        : candidates;
+
+    const first = ordered[0];
+    const firstTcp = parseTcpEndpoint(first);
+    if (!firstTcp || (await probeTcp(firstTcp.host, firstTcp.port))) {
+      this.lastActiveInterface.set(slot, first);
+      return first;
+    }
+
+    const rest = ordered.slice(1);
+    try {
+      const winner = await Promise.any(
+        rest.map(async (iface) => {
+          const tcp = parseTcpEndpoint(iface);
+          if (!tcp) return iface;
+          const ok = await probeTcp(tcp.host, tcp.port);
+          if (!ok) throw new Error(`unreachable: ${iface}`);
+          return iface;
+        }),
+      );
+      if (this.lastActiveInterface.get(slot) !== winner) {
+        this.logger.log(`[${slot}] endereço ativo atualizado para ${winner}`);
+      }
+      this.lastActiveInterface.set(slot, winner);
+      return winner;
+    } catch {
+      throw new Error(
+        `[${slot}] nenhum endereço respondeu (${candidates.join(', ')})`,
+      );
+    }
+  }
+
   /** Ticket da cozinha: número + itens + observações. NUNCA inclui endereço. */
   async printKitchenTicket(order: OrderWithItems): Promise<void> {
-    const iface1 = process.env.PRINTER_KITCHEN_INTERFACE;
-    if (!iface1) {
+    const slot1 = parseInterfaceCandidates(process.env.PRINTER_KITCHEN_INTERFACE);
+    if (slot1.length === 0) {
       this.logger.warn(
         `[COZINHA] impressão simulada do pedido #${order.protocol} (sem PRINTER_KITCHEN_INTERFACE)`,
       );
       return;
     }
 
-    const interfaces = [iface1, process.env.PRINTER_KITCHEN_INTERFACE_2].filter(Boolean) as string[];
+    const slot2 = parseInterfaceCandidates(process.env.PRINTER_KITCHEN_INTERFACE_2);
+    const slots: { label: string; candidates: string[] }[] = [
+      { label: 'COZINHA', candidates: slot1 },
+      ...(slot2.length > 0 ? [{ label: 'COZINHA-2', candidates: slot2 }] : []),
+    ];
+
     const results = await Promise.allSettled(
-      interfaces.map((iface, idx) => {
+      slots.map(async ({ label, candidates }) => {
+        const iface = await this.resolveInterface(label, candidates);
         const p = this.buildPrinter(iface);
         this.applyKitchenContent(p, order);
-        return this.execute(p, idx === 0 ? 'COZINHA' : 'COZINHA-2', order.protocol);
+        return this.execute(p, label, order.protocol);
       }),
     );
 
@@ -257,7 +352,7 @@ export class PrintingService implements OnApplicationBootstrap, OnApplicationShu
     for (const f of failures) {
       this.logger.error(`[COZINHA] falha em uma impressora: ${errMsg(f.reason)}`);
     }
-    // Se TODAS as impressoras falharam, propaga o erro para o BullMQ marcar o job como falho.
+    // Se TODAS as impressoras falharam, propaga o erro para disparar o retry.
     if (failures.length === results.length) {
       throw failures[0].reason ?? new Error('[COZINHA] todas as impressoras falharam');
     }
